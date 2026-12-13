@@ -7,7 +7,7 @@ import { init, use, type ECharts } from "echarts/core";
 import { BarChart, GaugeChart, HeatmapChart, PieChart, SankeyChart, TreemapChart } from "echarts/charts";
 import { AriaComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { CanvasRenderer, SVGRenderer } from "echarts/renderers";
-import { amount, label, type Row } from "./inventory";
+import { amount, money, isMoney, label, type Row } from "./inventory";
 
 use([BarChart, GaugeChart, HeatmapChart, PieChart, SankeyChart, TreemapChart,
   AriaComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer, SVGRenderer]);
@@ -92,9 +92,10 @@ export function Bar({ title, rows, name, fields, horizontal = true }: {
   const { width, dark } = useContext(Appearance);
   const category = { type: "category" as const, data: rows.map(row => String(row[name] ?? "Unknown")),
     axisLabel: { width: 118, overflow: "truncate" as const }, inverse: horizontal };
-  const values = { type: "value" as const, splitLine: { lineStyle: { color: dark ? "#344457" : "#e7edf5" } } };
+  const monetary = fields.every(field => isMoney(field) || field === "sum");
+  const values = { type: "value" as const, ...(monetary ? { axisLabel: { formatter: (value: number) => money(value, 0) } } : {}), splitLine: { lineStyle: { color: dark ? "#344457" : "#e7edf5" } } };
   return <Chart title={title} option={{
-    tooltip: { trigger: "axis", renderMode: "richText" },
+    tooltip: { trigger: "axis", renderMode: "richText", ...(monetary ? { valueFormatter: value => money(Number(value)) } : {}) },
     legend: fields.length > 1 ? { top: 0 } : undefined,
     grid: { containLabel: true, left: 8, right: 24, bottom: 8, top: 40 },
     xAxis: horizontal ? values : category, yAxis: horizontal ? category : values,
@@ -107,20 +108,20 @@ export function Bar({ title, rows, name, fields, horizontal = true }: {
   }} />;
 }
 
-function Counter({ value, suffix }: { value: number; suffix: string }) {
+function Counter({ value, suffix, monetary }: { value: number; suffix: string; monetary: boolean }) {
   const { reduced } = useContext(Appearance);
   const text = useRef<HTMLSpanElement>(null);
   const animation = useMotionValue(0);
   useEffect(() => {
     if (!text.current) return;
     const node = text.current;
-    if (reduced) { animation.set(value); node.textContent = amount(value) + suffix; return; }
+    if (reduced) { animation.set(value); node.textContent = (monetary ? money(value) : amount(value)) + suffix; return; }
     const controls = animate(animation, value, {
-      duration: .55, onUpdate: number => { node.textContent = amount(number) + suffix; },
+      duration: .55, onUpdate: number => { node.textContent = (monetary ? money(number) : amount(number)) + suffix; },
     });
     return () => controls.stop();
-  }, [value, suffix, reduced, animation]);
-  return <span ref={text}>{amount(value)}{suffix}</span>;
+  }, [value, suffix, reduced, animation, monetary]);
+  return <span ref={text}>{monetary ? money(value) : amount(value)}{suffix}</span>;
 }
 
 export function Metrics({ values, keys }: { values?: Row; keys?: string[] }) {
@@ -134,7 +135,7 @@ export function Metrics({ values, keys }: { values?: Row; keys?: string[] }) {
     return <motion.section className="panel metric" key={key} initial={reduced ? false : { opacity: 0, y: 10, scale: .985 }}
       animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: reduced ? 0 : .36, delay: reduced ? 0 : index * .045, ease: "easeOut" }}>
       <span>{label(key)}</span>
-      <strong>{typeof value === "number" ? <Counter value={value} suffix={unit} /> : value ?? "—"}</strong>
+      <strong>{typeof value === "number" ? <Counter value={value} suffix={unit} monetary={isMoney(key)} /> : value ?? "—"}</strong>
     </motion.section>;
   })}</div>;
 }
