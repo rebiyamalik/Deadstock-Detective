@@ -1,0 +1,10 @@
+streamlit[auth]==1.68.0
+pandas
+numpy
+plotly
+scikit-learn==1.10.0
+pyarrow
+openpyxl
+joblib
+reportlab
+pytest
