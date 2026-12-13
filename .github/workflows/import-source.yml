@@ -1,0 +1,23 @@
+name: Import source repository
+on:
+  push:
+    paths:
+      - '.github/workflows/import-source.yml'
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import source snapshot
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch https://github.com/zainabakramrao18/Deadstock-Detective.git main
+          git read-tree --reset -u FETCH_HEAD
+          git commit -m 'Import complete source snapshot from zainabakramrao18/Deadstock-Detective'
+          git diff --exit-code FETCH_HEAD HEAD
+          git push origin HEAD:main
