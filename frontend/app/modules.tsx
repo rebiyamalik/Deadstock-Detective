@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, ExternalLink } from "lucide-react";
-import { amount, download, label, show, useModule, type Page, type Payload, type Query, type Row } from "./inventory";
+import { amount, money, download, label, show, useModule, type Page, type Payload, type Query, type Row } from "./inventory";
 import { Bar, Chart, Metrics, TransferRoutes, riskColor } from "./visuals";
 
 const identifiers = ["product_id", "product_name", "store_id"];
@@ -26,7 +26,7 @@ const methodology: Partial<Record<Page, string>> = {
   recovery: "Sell-through is a scenario assumption. Capital released is the cost basis of sold units.",
   scenarios: "Contribution includes the specified incremental unit expense. The reference assumes 0% discount and 30% sell-through.",
   markdown: "Campaign estimates use the selected elasticity, uplift and margin limits. Review assumptions before setting prices.",
-  data: "The dataset combines product–store inventory and historical sales. Monetary amounts use source-dataset units. Blank values indicate unavailable measurements.",
+  data: "The dataset combines product–store inventory and historical sales. Monetary amounts are displayed in PKR, assuming source values are rupees. Blank values indicate unavailable measurements.",
 };
 
 function Field({ name, children }: { name: string; children: React.ReactNode }) {
@@ -68,8 +68,8 @@ export function Table({ rows, columns, onSelect, sort, descending, onSort }: {
       </button> : label(column)}</th>)}
       {onSelect && <th scope="col">Details</th>}</tr></thead>
       <tbody>{rows.map((row, index) => <tr key={index}>{fields.map(column => <td key={column}>
-        <span title={show(row[column])} className={row[column] && riskColor[String(row[column])] ? "risk-label" : undefined}
-          style={riskColor[String(row[column])] ? { "--risk": riskColor[String(row[column])] } as React.CSSProperties : undefined}>{show(row[column])}</span>
+        <span title={show(row[column], column)} className={row[column] && riskColor[String(row[column])] ? "risk-label" : undefined}
+          style={riskColor[String(row[column])] ? { "--risk": riskColor[String(row[column])] } as React.CSSProperties : undefined}>{show(row[column], column)}</span>
       </td>)}{onSelect && <td><button aria-label={"Inspect " + show(row.product_id) + " at " + show(row.store_id)} onClick={() => onSelect(row)}>
         <ExternalLink size={15} /></button></td>}</tr>)}</tbody></table>
   </div>;
@@ -193,7 +193,7 @@ function Visuals({ page, data }: { page: Page; data: Payload }) {
       tooltip: {}, grid: { left: 45, right: 25, top: 16, bottom: 65 },
       xAxis: { type: "category", data: ["X", "Y", "Z"] }, yAxis: { type: "category", data: ["C", "B", "A"] },
       visualMap: { min: 0, max: Math.max(...rows.map(row => Number(row.inventory_value)), 1), left: "center", bottom: 0, orient: "horizontal", calculable: true },
-      series: [{ type: "heatmap", label: { show: true, formatter: item => amount(Number((item.value as number[])[2]), 0) },
+      series: [{ type: "heatmap", label: { show: true, formatter: item => money(Number((item.value as number[])[2]), 0) },
         data: rows.map(row => ["XYZ".indexOf(String(row.inventory_segment)[1]), "CBA".indexOf(String(row.inventory_segment)[0]), Number(row.inventory_value)]) }],
     }} />
     <section className="panel"><h2>Segment exposure</h2><Table rows={rows} /></section>
@@ -207,7 +207,7 @@ function Visuals({ page, data }: { page: Page; data: Payload }) {
       <Bar title="Strategy comparison" rows={data.rows ?? []} name="strategy" fields={["revenue", "contribution", "cost_released"]} horizontal={false} />
       <div className="charts">
         <Chart title="Contribution sensitivity" option={{
-          tooltip: { formatter: item => { const [x, y, value] = ((Array.isArray(item) ? item[0] : item).value as number[]); return "Discount " + x * 10 + "% · Sell-through " + y * 10 + "% · " + amount(value); } },
+          tooltip: { formatter: item => { const [x, y, value] = ((Array.isArray(item) ? item[0] : item).value as number[]); return "Discount " + x * 10 + "% · Sell-through " + y * 10 + "% · " + money(value); } },
           xAxis: { type: "category", data: data.levels, name: "Discount %" }, yAxis: { type: "category", data: data.levels, name: "Sell-through %" },
           grid: { top: 38, right: 100, bottom: 65 },
           visualMap: { min: -max, max, orient: "horizontal", left: "center", bottom: 0, inRange: { color: ["#c75474", "#e4e8f1", "#139c87"] } },
@@ -215,7 +215,7 @@ function Visuals({ page, data }: { page: Page; data: Payload }) {
         }} />
         <Chart title="Inventory capital bridge" option={{
           tooltip: { trigger: "axis" }, grid: { containLabel: true },
-          xAxis: { type: "category", data: ["Starting cost", "Cost released", "Remaining"] }, yAxis: { type: "value" },
+          xAxis: { type: "category", data: ["Starting cost", "Cost released", "Remaining"] }, yAxis: { type: "value", axisLabel: { formatter: (value: number) => money(value, 0) } },
           series: [
             { type: "bar", stack: "bridge", itemStyle: { color: "transparent" }, silent: true, data: [0, total - release, 0] },
             { type: "bar", stack: "bridge", name: "Inventory cost", data: [total, 0, total - release] },
@@ -308,7 +308,7 @@ export function Modules({ page, base, risks, target, onTrack }: {
     </>}
     {detail && <section className="panel detail">
       <div className="section-head"><h2>{detail.product_name ?? detail.product_id}</h2><button onClick={() => setDetail(null)}>Close details</button></div>
-      <dl className="facts">{Object.entries(detail).map(([key, value]) => <div key={key}><dt>{label(key)}</dt><dd>{show(value)}</dd></div>)}</dl>
+      <dl className="facts">{Object.entries(detail).map(([key, value]) => <div key={key}><dt>{label(key)}</dt><dd>{show(value, key)}</dd></div>)}</dl>
       <div className="button-row">{detail.product_id && <button className="primary" onClick={() => onTrack(detail)}>Track this action</button>}
         {page === "markdown" && <button onClick={() => { update({ product: String(detail.product_id), product_store: String(detail.store_id) }); setDetail(null); }}>Compare discount alternatives</button>}
       </div>
