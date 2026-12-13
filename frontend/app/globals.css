@@ -359,3 +359,17 @@ summary { cursor: pointer; font-size: 14px; font-weight: 650; margin-bottom: 8px
     translate: 0 -2px;
   }
 }
+
+/* Animated module introductions: decorative graphics, not live data. */
+.module-hero { position:relative; isolation:isolate; overflow:hidden; min-height:190px; display:flex; align-items:center; border-radius:16px; border:1px solid #2a4b5b; background:radial-gradient(ellipse at 78% 50%,#19526a,#0b253b 55%,#061220); color:#f4fcfc; padding:24px clamp(20px,4vw,48px); }
+.module-hero-copy { position:relative; z-index:1; max-width:58%; }
+.module-kicker { display:flex; align-items:center; gap:8px; color:#aef4e6; font-size:12px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
+.module-hero h2 { color:#f4fcfc; font-size:clamp(24px,3vw,40px); line-height:1.1; margin:12px 0 8px; letter-spacing:-.035em; }
+.module-hero p { color:#d0e3ea; margin:0; font-size:14px; line-height:1.5; }
+.module-art { position:absolute; right:0; top:0; height:100%; width:48%; }
+.shell:not(.reduced) .module-hero-copy { animation:workspace-enter .55s var(--motion-ease) both; }
+.shell:not(.reduced) .stack:not([data-dashboard="overview"]) > :is(.panel:not(.detail),.charts,.metrics,.toolbar,.methodology) { animation:module-reveal .48s var(--motion-ease) both; }
+.shell:not(.reduced) .stack:not([data-dashboard="overview"]) > :nth-child(3) { animation-delay:65ms; }
+.shell:not(.reduced) .stack:not([data-dashboard="overview"]) > :nth-child(4) { animation-delay:110ms; }
+@media(max-width:600px){.module-hero{min-height:245px;align-items:flex-start}.module-hero-copy{max-width:100%}.module-art{top:auto;bottom:0;height:105px;width:100%;opacity:.7}}
+@media(prefers-reduced-motion:reduce){.module-hero-copy,.stack:not([data-dashboard="overview"]) > *{animation:none!important}}

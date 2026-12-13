@@ -43,6 +43,50 @@ function normalizePreference(value: Partial<Preference>): Preference {
   };
 }
 
+
+const moduleStories: Record<Exclude<Page, "overview">, [string, string]> = {
+  risk: ["Detect inventory risk", "Identify vulnerable stock before it becomes deadstock."],
+  ai: ["Intelligence in motion", "Explore inventory signals and actionable insights."],
+  forecast: ["Look ahead", "Explore demand patterns and future inventory needs."],
+  segments: ["See the bigger picture", "Discover distinct groups across your inventory."],
+  warnings: ["Stay ahead of risk", "Monitor early warning signals across the workspace."],
+  transfers: ["Move stock smarter", "Explore opportunities to redistribute inventory."],
+  actions: ["Turn insight into action", "Prioritize practical inventory interventions."],
+  recovery: ["Recover trapped value", "Explore opportunities to improve inventory recovery."],
+  scenarios: ["Explore what could happen", "Compare possible inventory decisions."],
+  markdown: ["Optimize pricing decisions", "Explore markdown opportunities and trade-offs."],
+  tracker: ["Track every action", "Follow inventory interventions from planning to completion."],
+  reports: ["Make insights shareable", "Bring inventory intelligence into clear reports."],
+  upload: ["Bring your own inventory", "Connect your data to the analysis workspace."],
+  data: ["Explore the source", "Inspect the inventory behind your decisions."],
+};
+function ModuleHero({ page, reduced }: { page: Exclude<Page, "overview">; reduced: boolean }) {
+  const Icon = icons[page];
+  const [headline, description] = moduleStories[page];
+  const index = Object.keys(moduleStories).indexOf(page);
+  const bars = Array.from({ length: 9 }, (_, i) => 18 + ((i * 19 + index * 13) % 64));
+  return <section className="module-hero" aria-label={pages[page] + " introduction"}>
+    <div className="module-hero-copy">
+      <span className="module-kicker"><Icon size={16} /> {pages[page]}</span>
+      <h2>{headline}</h2><p>{description}</p>
+    </div>
+    <svg className="module-art" viewBox="0 0 420 190" aria-hidden="true" focusable="false">
+      <g opacity=".22" stroke="#8ce9de" fill="none">
+        {Array.from({length: 5}, (_, i) => <path key={i} d={`M20 ${35+i*30} H400`} />)}
+        {Array.from({length: 8}, (_, i) => <path key={i} d={`M${40+i*48} 15 V175`} />)}
+      </g>
+      {bars.map((h,i) => <motion.rect key={i} x={38+i*39} y={160-h} width="22" height={h} rx="4" fill={i%3===0?"#aef4e6":"#397b91"}
+        initial={reduced ? false : {scaleY:0,opacity:.3}} animate={{scaleY:1,opacity:.85}} style={{transformOrigin:"center bottom",transformBox:"fill-box"}} transition={{duration:reduced?0:.65,delay:reduced?0:i*.055}} />)}
+      <motion.path d={`M49 ${142-bars[0]} `+bars.slice(1).map((h,i)=>`L${88+i*39} ${142-h}`).join(" ")} fill="none" stroke="#b7fff0" strokeWidth="2.5" strokeLinejoin="round"
+        initial={reduced?false:{pathLength:0}} animate={{pathLength:1}} transition={{duration:reduced?0:1.15}} />
+      <motion.g initial={false} animate={reduced?{y:0}:{y:[0,-7,0]}} transition={reduced?{duration:0}:{duration:3.5,repeat:Infinity,ease:"easeInOut"}}>
+        <circle cx="320" cy="62" r="36" fill="#102e43" stroke="#86dfd3" strokeWidth="1.5"/>
+        <foreignObject x="303" y="45" width="34" height="34"><Icon size={34} color="#b7fff0" /></foreignObject>
+      </motion.g>
+    </svg>
+  </section>;
+}
+
 function Sidebar({ page, navigate, open }: { page: Page; navigate: (page: Page) => void; open: boolean }) {
   return <aside className={open ? "sidebar open" : "sidebar"} id="workspace-menu">
     <button className="brand" onClick={() => navigate("overview")}><PackageSearch size={27} /><span>DeadStock Detective</span></button>
@@ -275,7 +319,7 @@ export default function Home() {
           {options.error && <p className="methodology" role="alert">{options.error} <button onClick={options.retry}>Retry filters</button></p>}
           <motion.div className="stack" data-dashboard={page} key={page + "/" + (page === "upload" ? "source-files" : dataset.key) + "/" + targetKey} initial={reduced ? false : { opacity: .65, y: page === "overview" ? 0 : 5 }}
             animate={{ opacity: 1, y: 0 }} transition={{ duration: reduced ? 0 : .22 }}>
-            {page === "overview" && <WarehouseHero reduced={reduced} onInvestigate={() => navigate("risk")} />}
+            {page === "overview" ? <WarehouseHero reduced={reduced} onInvestigate={() => navigate("risk")} /> : <ModuleHero page={page} reduced={reduced} />}
             {page === "upload" ? <UploadWorkspace dataset={dataset.token} activate={(result, name) => void activate(result, name)} restore={clearDataset} />
               : page === "reports" ? <Reports base={base} actions={actionStore.actions} />
               : page === "tracker" ? <Tracker key={user?.id ?? "guest"} storage={actionStore} signedIn={Boolean(user)} draft={draft} />
