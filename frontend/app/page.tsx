@@ -67,7 +67,13 @@ function ModuleAnimation({page,reduced}: {page: Exclude<Page,"overview">; reduce
   const draw=(d:string,color=mint)=> <motion.path d={d} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" initial={reduced?false:{pathLength:0}} animate={{pathLength:1}} transition={{duration:reduced?0:1.2}}/>;
   const box=(x:number,y:number,w=48,h=38)=> <rect x={x} y={y} width={w} height={h} rx="6" fill="#173e53" stroke={mint} strokeWidth="1.5"/>;
   switch(page){
-    case "risk": return <><g fill="none" stroke={mint} opacity=".55">{[24,48,72].map(r=><circle key={r} cx="210" cy="95" r={r}/>)}</g><motion.g animate={{rotate:reduced?0:360}} transition={{...loop(5),ease:"linear"}} style={{transformOrigin:"210px 95px"}}><path d="M210 95 L210 23 A72 72 0 0 1 272 59 Z" fill={mint} opacity=".25"/><path d="M210 95 V23" stroke={mint} strokeWidth="2"/></motion.g>{[[180,55],[250,120],[155,110]].map(([x,y],i)=><motion.circle key={i} cx={x} cy={y} r="5" fill={amber} animate={{opacity:reduced?1:[.3,1,.3]}} transition={loop(2,i*.4)}/>)}</>;
+    case "risk": return <g transform="translate(210 95)">
+      <circle r="77" fill="#0b253b" stroke={mint} strokeOpacity=".65" strokeWidth="2"/>
+      <g fill="none" stroke={mint} opacity=".35">{[18,36,54,72].map(r=><circle key={r} r={r}/>)}<path d="M-72 0 H72 M0 -72 V72 M-51 -51 L51 51 M-51 51 L51 -51"/></g>
+      <g><path d="M0 0 L0 -72 A72 72 0 0 1 62.35 -36 Z" fill={mint} opacity=".22"/><path d="M0 0 V-72" stroke={mint} strokeWidth="2.5" strokeLinecap="round"/>{!reduced&&<animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="4s" repeatCount="indefinite"/>}</g>
+      {[[-30,-40],[40,25],[-55,15]].map(([x,y],i)=><g key={i}><circle cx={x} cy={y} r="4" fill={amber}/><motion.circle cx={x} cy={y} r="9" fill="none" stroke={amber} animate={{opacity:reduced?.5:[.2,.9,.2]}} transition={loop(2,i*.4)}/></g>)}
+      <circle r="4" fill={mint}/>
+    </g>;
     case "ai": return <>{[[95,45],[95,145],[210,25],[210,165],[325,45],[325,145]].map(([x,y],i)=><g key={i}><path d={`M210 95 L${x} ${y}`} stroke={blue} strokeWidth="2"/><motion.circle cx={x} cy={y} r="12" fill={mint} animate={{opacity:reduced?1:[.3,1,.3]}} transition={loop(2,i*.25)}/></g>)}<motion.circle cx="210" cy="95" r="30" fill={blue} stroke={mint} animate={{r:reduced?30:[27,34,27]}} transition={loop(2.4)}/></>;
     case "forecast": return <>{draw("M35 145 L90 118 L145 130 L200 78 L255 90")}<motion.path d="M255 90 L310 55 L365 28" fill="none" stroke={amber} strokeWidth="3" strokeDasharray="8 6" animate={{strokeDashoffset:reduced?0:[28,0]}} transition={{...loop(1.5),ease:"linear"}}/><path d="M255 90 L365 12 L365 65 Z" fill={amber} opacity=".15"/></>;
     case "segments": return <>{[0,1,2].map(i=><motion.g key={i} animate={{y:reduced?0:[0,-8,0]}} transition={loop(3,i*.35)}>{Array.from({length:9},(_,j)=><circle key={j} cx={90+i*120+(j%3)*19} cy={65+Math.floor(j/3)*20} r="7" fill={[mint,blue,amber][i]}/>)}</motion.g>)}</>;
@@ -97,7 +103,7 @@ function SceneDepth({page,reduced}: {page:Exclude<Page,"overview">;reduced:boole
   const mint="#aef4e6", edge="#70b9c5";
   const cube=(x:number,y:number,color:string)=><g transform={`translate(${x} ${y})`}><path d="M0 0 L24 -12 L48 0 L24 12 Z" fill={color} stroke={edge}/><path d="M0 0 L24 12 V38 L0 26 Z" fill="#16465c" stroke={edge}/><path d="M24 12 L48 0 V26 L24 38 Z" fill="#276579" stroke={edge}/></g>;
   const items=Array.from({length:6},(_,i)=>i);
-  return <motion.g animate={{x:reduced?0:pointer.x*8,y:reduced?0:pointer.y*5-scroll*8}} transition={{type:"spring",stiffness:100,damping:20}}>
+  return <motion.g animate={{x:reduced||page==="risk"?0:pointer.x*8,y:reduced||page==="risk"?0:pointer.y*5-scroll*8}} transition={{type:"spring",stiffness:100,damping:20}}>
     <rect x="0" y="0" width="420" height="190" fill="transparent" onPointerMove={e=>{if(reduced)return;const b=e.currentTarget.getBoundingClientRect();setPointer({x:(e.clientX-b.left)/b.width-.5,y:(e.clientY-b.top)/b.height-.5});}} onPointerLeave={()=>setPointer({x:0,y:0})}/>
     <g pointerEvents="none">
       <path d="M25 150 L210 90 L395 150 L210 185 Z" fill="#0a2539" opacity=".45" stroke={edge} strokeOpacity=".25"/>
