@@ -60,11 +60,33 @@ const moduleStories: Record<Exclude<Page, "overview">, [string, string]> = {
   upload: ["Bring your own inventory", "Connect your data to the analysis workspace."],
   data: ["Explore the source", "Inspect the inventory behind your decisions."],
 };
+
+function ModuleAnimation({page,reduced}: {page: Exclude<Page,"overview">; reduced:boolean}) {
+  const mint="#b7fff0", blue="#397b91", amber="#ffd18b";
+  const loop=(duration:number,delay=0)=>({duration:reduced?0:duration,delay:reduced?0:delay,repeat:reduced?0:Infinity});
+  const draw=(d:string,color=mint)=> <motion.path d={d} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" initial={reduced?false:{pathLength:0}} animate={{pathLength:1}} transition={{duration:reduced?0:1.2}}/>;
+  const box=(x:number,y:number,w=48,h=38)=> <rect x={x} y={y} width={w} height={h} rx="6" fill="#173e53" stroke={mint} strokeWidth="1.5"/>;
+  switch(page){
+    case "risk": return <><g fill="none" stroke={mint} opacity=".55">{[24,48,72].map(r=><circle key={r} cx="210" cy="95" r={r}/>)}</g><motion.g animate={{rotate:reduced?0:360}} transition={{...loop(5),ease:"linear"}} style={{transformOrigin:"210px 95px"}}><path d="M210 95 L210 23 A72 72 0 0 1 272 59 Z" fill={mint} opacity=".25"/><path d="M210 95 V23" stroke={mint} strokeWidth="2"/></motion.g>{[[180,55],[250,120],[155,110]].map(([x,y],i)=><motion.circle key={i} cx={x} cy={y} r="5" fill={amber} animate={{opacity:reduced?1:[.3,1,.3]}} transition={loop(2,i*.4)}/>)}</>;
+    case "ai": return <>{[[95,45],[95,145],[210,25],[210,165],[325,45],[325,145]].map(([x,y],i)=><g key={i}><path d={`M210 95 L${x} ${y}`} stroke={blue} strokeWidth="2"/><motion.circle cx={x} cy={y} r="12" fill={mint} animate={{opacity:reduced?1:[.3,1,.3]}} transition={loop(2,i*.25)}/></g>)}<motion.circle cx="210" cy="95" r="30" fill={blue} stroke={mint} animate={{r:reduced?30:[27,34,27]}} transition={loop(2.4)}/></>;
+    case "forecast": return <>{draw("M35 145 L90 118 L145 130 L200 78 L255 90")}<motion.path d="M255 90 L310 55 L365 28" fill="none" stroke={amber} strokeWidth="3" strokeDasharray="8 6" animate={{strokeDashoffset:reduced?0:[28,0]}} transition={{...loop(1.5),ease:"linear"}}/><path d="M255 90 L365 12 L365 65 Z" fill={amber} opacity=".15"/></>;
+    case "segments": return <>{[0,1,2].map(i=><motion.g key={i} animate={{y:reduced?0:[0,-8,0]}} transition={loop(3,i*.35)}>{Array.from({length:9},(_,j)=><circle key={j} cx={90+i*120+(j%3)*19} cy={65+Math.floor(j/3)*20} r="7" fill={[mint,blue,amber][i]}/>)}</motion.g>)}</>;
+    case "warnings": return <>{[0,1,2].map(i=><motion.circle key={i} cx="210" cy="95" r="28" fill="none" stroke={amber} animate={{r:reduced?45+i*12:[28,80],opacity:reduced?.35:[.8,0]}} transition={loop(2.4,i*.8)}/>)}<path d="M210 58 L248 125 H172 Z" fill="#173e53" stroke={amber} strokeWidth="3"/><path d="M210 80 V103 M210 112 V116" stroke={amber} strokeWidth="5" strokeLinecap="round"/></>;
+    case "transfers": return <>{box(45,70,75,55)}{box(300,70,75,55)}{draw("M130 82 H290 L277 70 M290 82 L277 94 M290 115 H130 L143 103 M130 115 L143 127")}<motion.rect x="140" y="90" width="20" height="20" rx="4" fill={mint} animate={{x:reduced?80:[0,125,0]}} transition={loop(3)}/></>;
+    case "actions": return <>{[0,1,2].map(i=><g key={i}>{box(100,35+i*44,220,34)}<motion.path d={`M115 ${51+i*44} l7 7 13 -14`} fill="none" stroke={mint} strokeWidth="3" initial={reduced?false:{pathLength:0}} animate={{pathLength:1}} transition={{duration:reduced?0:.6,delay:reduced?0:i*.4}}/><path d={`M150 ${52+i*44} H295`} stroke={blue} strokeWidth="5" strokeLinecap="round"/></g>)}</>;
+    case "recovery": return <>{[0,1,2,3,4].map(i=><motion.rect key={i} x={65+i*58} y={145-i*22} width="34" height={20+i*22} rx="5" fill={i===4?mint:blue} initial={reduced?false:{scaleY:0}} animate={{scaleY:1}} style={{transformOrigin:"center bottom",transformBox:"fill-box"}} transition={{duration:reduced?0:.7,delay:reduced?0:i*.15}}/>)}{draw("M55 120 L165 85 L270 40 L345 20 L325 20 M345 20 L335 40")}</>;
+    case "scenarios": return <>{draw("M55 95 H150 L250 35 H365")}{draw("M150 95 H365",blue)}{draw("M150 95 L250 155 H365",amber)}{[35,95,155].map((y,i)=><motion.circle key={i} cx="365" cy={y} r="7" fill={[mint,blue,amber][i]} animate={{opacity:reduced?1:[.3,1,.3]}} transition={loop(2,i*.4)}/>)}</>;
+    case "markdown": return <><motion.g animate={{rotate:reduced?0:[-8,8,-8]}} style={{transformOrigin:"210px 45px"}} transition={loop(3)}><path d="M210 30 L285 85 L210 160 L135 85 Z" fill="#173e53" stroke={mint} strokeWidth="2"/><circle cx="210" cy="51" r="6" fill={mint}/><text x="210" y="111" textAnchor="middle" fill={mint} fontSize="42" fontWeight="700">%</text></motion.g></>;
+    case "tracker": return <>{[0,1,2].map(i=><g key={i}>{box(65+i*100,30,80,130)}<path d={`M75 ${48} H${135+i*100}`} stroke={blue} opacity=".4"/></g>)}<motion.rect x="77" y="65" width="56" height="30" rx="5" fill={mint} animate={{x:reduced?100:[0,100,200,0]}} transition={loop(5)}/></>;
+    case "reports": return <>{box(145,20,130,150)}{[0,1,2,3].map(i=><motion.rect key={i} x="162" y={48+i*24} width={90-i*10} height="6" rx="3" fill={mint} initial={reduced?false:{scaleX:0}} animate={{scaleX:1}} style={{transformOrigin:"left",transformBox:"fill-box"}} transition={{duration:reduced?0:.6,delay:reduced?0:i*.2}}/>)}</>;
+    case "upload": return <>{draw("M130 115 H290 V155 H130 Z")}<motion.g animate={{y:reduced?0:[15,-12,15]}} transition={loop(2.5)}><path d="M210 115 V35 M180 65 L210 35 L240 65" stroke={mint} strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round"/></motion.g></>;
+    case "data": return <>{[0,1,2].map(i=><g key={i}><ellipse cx="210" cy={45+i*43} rx="90" ry="23" fill="#173e53" stroke={mint}/><motion.ellipse cx="210" cy={45+i*43} rx="90" ry="23" fill={mint} animate={{opacity:reduced?0:[0,.3,0]}} transition={loop(2.4,i*.5)}/></g>)}</>;
+  }
+}
+
 function ModuleHero({ page, reduced }: { page: Exclude<Page, "overview">; reduced: boolean }) {
   const Icon = icons[page];
   const [headline, description] = moduleStories[page];
-  const index = Object.keys(moduleStories).indexOf(page);
-  const bars = Array.from({ length: 9 }, (_, i) => 18 + ((i * 19 + index * 13) % 64));
   return <section className="module-hero" aria-label={pages[page] + " introduction"}>
     <div className="module-hero-copy">
       <span className="module-kicker"><Icon size={16} /> {pages[page]}</span>
@@ -75,14 +97,7 @@ function ModuleHero({ page, reduced }: { page: Exclude<Page, "overview">; reduce
         {Array.from({length: 5}, (_, i) => <path key={i} d={`M20 ${35+i*30} H400`} />)}
         {Array.from({length: 8}, (_, i) => <path key={i} d={`M${40+i*48} 15 V175`} />)}
       </g>
-      {bars.map((h,i) => <motion.rect key={i} x={38+i*39} y={160-h} width="22" height={h} rx="4" fill={i%3===0?"#aef4e6":"#397b91"}
-        initial={reduced ? false : {scaleY:0,opacity:.3}} animate={{scaleY:1,opacity:.85}} style={{transformOrigin:"center bottom",transformBox:"fill-box"}} transition={{duration:reduced?0:.65,delay:reduced?0:i*.055}} />)}
-      <motion.path d={`M49 ${142-bars[0]} `+bars.slice(1).map((h,i)=>`L${88+i*39} ${142-h}`).join(" ")} fill="none" stroke="#b7fff0" strokeWidth="2.5" strokeLinejoin="round"
-        initial={reduced?false:{pathLength:0}} animate={{pathLength:1}} transition={{duration:reduced?0:1.15}} />
-      <motion.g initial={false} animate={reduced?{y:0}:{y:[0,-7,0]}} transition={reduced?{duration:0}:{duration:3.5,repeat:Infinity,ease:"easeInOut"}}>
-        <circle cx="320" cy="62" r="36" fill="#102e43" stroke="#86dfd3" strokeWidth="1.5"/>
-        <foreignObject x="303" y="45" width="34" height="34"><Icon size={34} color="#b7fff0" /></foreignObject>
-      </motion.g>
+      <ModuleAnimation page={page} reduced={reduced} />
     </svg>
   </section>;
 }
