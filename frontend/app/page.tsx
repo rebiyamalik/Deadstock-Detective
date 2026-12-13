@@ -84,6 +84,36 @@ function ModuleAnimation({page,reduced}: {page: Exclude<Page,"overview">; reduce
   }
 }
 
+
+function SceneDepth({page,reduced}: {page:Exclude<Page,"overview">;reduced:boolean}) {
+  const [pointer,setPointer]=useState({x:0,y:0});
+  const [scroll,setScroll]=useState(0);
+  useEffect(()=>{
+    if(reduced)return;
+    const update=()=>setScroll(Math.min(1,window.scrollY/500));
+    window.addEventListener("scroll",update,{passive:true});update();
+    return ()=>window.removeEventListener("scroll",update);
+  },[reduced]);
+  const mint="#aef4e6", edge="#70b9c5";
+  const cube=(x:number,y:number,color:string)=><g transform={`translate(${x} ${y})`}><path d="M0 0 L24 -12 L48 0 L24 12 Z" fill={color} stroke={edge}/><path d="M0 0 L24 12 V38 L0 26 Z" fill="#16465c" stroke={edge}/><path d="M24 12 L48 0 V26 L24 38 Z" fill="#276579" stroke={edge}/></g>;
+  const items=Array.from({length:6},(_,i)=>i);
+  return <motion.g animate={{x:reduced?0:pointer.x*8,y:reduced?0:pointer.y*5-scroll*8}} transition={{type:"spring",stiffness:100,damping:20}}>
+    <rect x="0" y="0" width="420" height="190" fill="transparent" onPointerMove={e=>{if(reduced)return;const b=e.currentTarget.getBoundingClientRect();setPointer({x:(e.clientX-b.left)/b.width-.5,y:(e.clientY-b.top)/b.height-.5});}} onPointerLeave={()=>setPointer({x:0,y:0})}/>
+    <g pointerEvents="none">
+      <path d="M25 150 L210 90 L395 150 L210 185 Z" fill="#0a2539" opacity=".45" stroke={edge} strokeOpacity=".25"/>
+      {items.map(i=><motion.circle key={i} cx={35+i*69} cy={20+(i%2)*150} r="2.5" fill={mint} animate={{opacity:reduced?.5:[.15,.8,.15],y:reduced?0:[0,-8,0]}} transition={{duration:reduced?0:3,delay:reduced?0:i*.25,repeat:reduced?0:Infinity}}/>)}
+      {page==="risk"&&<g opacity=".8">{cube(38,120,"#ffd18b")}{cube(330,120,mint)}</g>}
+      {page==="segments"&&<g opacity=".8">{cube(42,130,mint)}{cube(182,130,"#397b91")}{cube(322,130,"#ffd18b")}</g>}
+      {page==="transfers"&&<motion.g animate={{x:reduced?0:[0,190,0]}} transition={{duration:reduced?0:6,repeat:reduced?0:Infinity}}><path d="M55 143 H95 V160 H55 Z M95 149 H108 L117 160 H95 Z" fill={mint}/><circle cx="67" cy="163" r="5" fill={edge}/><circle cx="106" cy="163" r="5" fill={edge}/></motion.g>}
+      {page==="actions"&&<motion.g animate={{rotate:reduced?0:[-15,15,-15]}} style={{transformOrigin:"350px 140px"}} transition={{duration:reduced?0:3,repeat:reduced?0:Infinity}}><path d="M350 140 L350 110 L375 90 L365 65" stroke={mint} strokeWidth="7" fill="none" strokeLinecap="round"/><circle cx="350" cy="110" r="7" fill={edge}/></motion.g>}
+      {page==="recovery"&&items.slice(0,3).map(i=><motion.ellipse key={i} cx={330+i*13} cy={145-i*9} rx="15" ry="6" fill="#ffd18b" stroke={edge} animate={{y:reduced?0:[0,-12,0]}} transition={{duration:reduced?0:2,delay:reduced?0:i*.3,repeat:reduced?0:Infinity}}/>)}
+      {page==="tracker"&&<g><path d="M55 170 H365" stroke={edge} strokeWidth="5" strokeDasharray="8 5"/><motion.g animate={{x:reduced?0:[0,245,0]}} transition={{duration:reduced?0:6,repeat:reduced?0:Infinity}}>{cube(55,125,mint)}</motion.g></g>}
+      {page==="upload"&&items.map(i=><motion.circle key={i} cx={150+i*24} cy="165" r="3" fill={mint} animate={{y:reduced?0:[0,-70],opacity:reduced?.6:[.8,0]}} transition={{duration:reduced?0:2,delay:reduced?0:i*.2,repeat:reduced?0:Infinity}}/>)}
+      {page==="markdown"&&<g opacity=".8">{cube(45,115,mint)}{cube(325,115,"#ffd18b")}</g>}
+    </g>
+    <g pointerEvents="none"><ModuleAnimation page={page} reduced={reduced}/></g>
+  </motion.g>;
+}
 function ModuleHero({ page, reduced }: { page: Exclude<Page, "overview">; reduced: boolean }) {
   const Icon = icons[page];
   const [headline, description] = moduleStories[page];
@@ -97,7 +127,7 @@ function ModuleHero({ page, reduced }: { page: Exclude<Page, "overview">; reduce
         {Array.from({length: 5}, (_, i) => <path key={i} d={`M20 ${35+i*30} H400`} />)}
         {Array.from({length: 8}, (_, i) => <path key={i} d={`M${40+i*48} 15 V175`} />)}
       </g>
-      <ModuleAnimation page={page} reduced={reduced} />
+      <SceneDepth page={page} reduced={reduced} />
     </svg>
   </section>;
 }
