@@ -25,7 +25,9 @@ export type Payload = {
 
 export const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, char => char.toUpperCase());
 export const amount = (value: number, decimals = 2) => Intl.NumberFormat("en", { maximumFractionDigits: decimals }).format(value);
-export const show = (value: Cell | undefined) => value == null ? "—" : typeof value === "number" ? amount(value) : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
+export const isMoney = (key: string) => /(?:^|_)(?:capital|cost|price|revenue|profit|contribution|margin_value|inventory_value|excess_value|sales_value|transfer_value|financial_exposure|loss|savings)(?:_|$)/i.test(key) && !/(percent|percentage|rate|ratio|score|below_cost|units|records|count|days|margin_percent)/i.test(key);
+export const money = (value: number, decimals = 2) => "PKR " + amount(value, decimals);
+export const show = (value: Cell | undefined, key = "") => value == null ? "—" : typeof value === "number" ? (isMoney(key) ? money(value) : amount(value)) : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
 
 export async function request(path: string, body: object | FormData, signal?: AbortSignal) {
   const form = body instanceof FormData;
