@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Download, FileSpreadsheet, FileText, Plus, Upload } from "lucide-react";
+import { Check, Download, FileSpreadsheet, FileText, Plus, Upload } from "lucide-react";
 import { download, label, request, save, show, useModule, type Query, type Row } from "./inventory";
 import { Pick, ResourceState, Table } from "./modules";
 import { Metrics } from "./visuals";
@@ -14,12 +14,12 @@ type Inspect = {
 type UploadResult = { dataset: string; summary: Row; validation: Record<string, unknown> & { warnings?: string[] }; notes: string[] };
 type UploadFile = { file: File; info: Inspect; sheet: string };
 
-function UploadSelector({ kind, current, select, failed }: {
-  kind: "sales" | "inventory"; current?: UploadFile; select: (value?: UploadFile) => void; failed: (value: string) => void;
+function UploadSelector({ kind, current, select, failed, onPending, disabled }: {
+  kind: "sales" | "inventory"; current?: UploadFile; select: (value?: UploadFile) => void; failed: (value: string) => void; onPending: (value: boolean) => void; disabled: boolean;
 }) {
   const [pending, setPending] = useState(false);
   async function inspect(file: File, sheet = "") {
-    setPending(true); failed("");
+    setPending(true); onPending(true); failed("");
     try {
       if (file.size > 4_000_000) throw new Error("Choose a file smaller than 4 MB.");
       const form = new FormData();
@@ -28,17 +28,17 @@ function UploadSelector({ kind, current, select, failed }: {
       select({ file, info: await result.json() as Inspect, sheet });
     } catch (error) {
       select(); failed((error as Error).message);
-    } finally { setPending(false); }
+    } finally { setPending(false); onPending(false); }
   }
   return <section className="panel upload-card"><h2>{label(kind)} file</h2>
     <label className="file-field"><Upload size={18} /><span>{current?.file.name ?? "Choose a CSV or XLSX"}</span>
-      <input type="file" aria-label={label(kind) + " file"} accept=".csv,.xlsx" disabled={pending} onChange={event => {
+      <input type="file" aria-label={label(kind) + " file"} accept=".csv,.xlsx" disabled={pending || disabled} onChange={event => {
         const file = event.target.files?.[0];
         if (file) void inspect(file);
       }} />
     </label>
     {pending && <p role="status">Inspecting {kind} file…</p>}
-    {current && <>
+    {current && !pending && <>
       {current.info.sheets.length > 1 && <Pick name="Worksheet" options={current.info.sheets}
         value={current.sheet || current.info.sheets[0]} onChange={value => void inspect(current.file, value)} />}
       <dl className="facts">{Object.entries(current.info.quality).filter(([, value]) => ["number", "string"].includes(typeof value))
@@ -64,18 +64,19 @@ const flags = { dayfirst: "Read dates as day/month/year", positive_sales_only: "
   remove_inventory_duplicates: "Remove duplicate inventory rows" };
 
 export function UploadWorkspace({ dataset, activate, restore }: {
-  dataset: string; activate: (result: UploadResult, name: string) => void; restore: () => void;
+  dataset: string; activate: (result: UploadResult, name: string) => Promise<void>; restore: () => void;
 }) {
   const [sales, setSales] = useState<UploadFile>();
   const [inventory, setInventory] = useState<UploadFile>();
   const [settings, setSettings] = useState<Record<string, boolean>>({});
   const [confirmed, confirm] = useState(false);
+  const [inspecting, setInspecting] = useState({sales:false,inventory:false});
   const [result, setResult] = useState<UploadResult>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!sales || !inventory || !confirmed) return;
+    if (!sales || !inventory || !confirmed || pending || inspecting.sales || inspecting.inventory) return;
     setError(""); setPending(true);
     try {
       if (sales.file.size + inventory.file.size > 4_000_000) throw new Error("The combined upload must be smaller than 4 MB.");
@@ -85,30 +86,41 @@ export function UploadWorkspace({ dataset, activate, restore }: {
         sales_sheet: sales.sheet, inventory_sheet: inventory.sheet, ...settings }));
       const response = await request("upload", form);
       const uploaded = await response.json() as UploadResult;
+      await activate(uploaded, inventory.file.name);
       setResult(uploaded);
-      activate(uploaded, inventory.file.name);
     } catch (error) { setError((error as Error).message); }
     finally { setPending(false); }
   }
   return <>
     <section className="panel section-head"><p>Use two source files with at least 90 calendar days of sales history. Your uploaded inventory is held in this workspace session.</p>
       {dataset && <button onClick={() => { restore(); setResult(undefined); }}>Restore demo dataset</button>}</section>
-    <form className="stack" onSubmit={submit}>
+    <section className="panel upload-guide"><h2>Try a practice dataset</h2>
+      <p>Download both sample CSVs and select them below. Enable “Inventory snapshots remain valid until replaced” for the sample inventory, then verify the detected mappings and analyze.</p>
+      <div className="button-row"><a href="/samples/electronics_sales.csv" download>Sample sales CSV</a><a href="/samples/electronics_inventory.csv" download>Sample inventory CSV</a></div>
+    </section>
+    <form className="stack upload-form" onSubmit={submit}>
+      <fieldset className="upload-form-group" disabled={pending}>
       <div className="charts upload-grid">
-        <UploadSelector kind="sales" current={sales} select={value => { setSales(value); confirm(false); }} failed={setError} />
-        <UploadSelector kind="inventory" current={inventory} select={value => { setInventory(value); confirm(false); }} failed={setError} />
+        <UploadSelector kind="sales" current={sales} select={value => { setSales(value); confirm(false); setResult(undefined); }} failed={setError} disabled={pending} onPending={value => { setInspecting(old => ({...old,sales:value})); if(value) { confirm(false); setResult(undefined); } }} />
+        <UploadSelector kind="inventory" current={inventory} select={value => { setInventory(value); confirm(false); setResult(undefined); }} failed={setError} disabled={pending} onPending={value => { setInspecting(old => ({...old,inventory:value})); if(value) { confirm(false); setResult(undefined); } }} />
       </div>
-      <section className="panel"><h2>Validation settings</h2><div className="toolbar">
-        {Object.entries(flags).map(([key, text]) => <label className="check" key={key}>
-          <input type="checkbox" checked={Boolean(settings[key])} onChange={event => setSettings(previous => ({ ...previous, [key]: event.target.checked }))} />{text}
-        </label>)}
-      </div><label className="check"><input type="checkbox" checked={confirmed}
-        onChange={event => confirm(event.target.checked)} />I verified the column mappings and date settings.</label>
-        <button className="primary" disabled={!sales || !inventory || !confirmed || pending} type="submit">
+      <section className="panel upload-validation" aria-labelledby="upload-validation-title">
+        <h2 id="upload-validation-title">Validation settings</h2>
+        <div className="upload-validation-options">
+          {Object.entries(flags).map(([key, text]) => <label className="check" key={key}>
+            <input type="checkbox" checked={Boolean(settings[key])} onChange={event => { setSettings(previous => ({ ...previous, [key]: event.target.checked })); confirm(false); setResult(undefined); }} />{text}
+          </label>)}
+        </div>
+        <label className="check upload-confirm"><input type="checkbox" checked={confirmed}
+          onChange={event => confirm(event.target.checked)} />I verified the column mappings and date settings.</label>
+      </section>
+      <div className="upload-submit">
+        {error && <p className="upload-error" role="alert">{error}</p>}
+        <button className="primary" disabled={!sales || !inventory || !confirmed || pending || inspecting.sales || inspecting.inventory} type="submit">
           {pending ? "Validating and analyzing…" : "Analyze uploaded inventory"}
         </button>
-        {error && <p role="alert">{error}</p>}
-      </section>
+      </div>
+      </fieldset>
     </form>
     {result && <section className="panel"><h2>Custom dataset activated</h2><Metrics values={result.summary} />
       <details><summary>Validation details</summary><Table rows={[Object.fromEntries(Object.entries(result.validation).filter(([key]) => key !== "warnings")) as Row]} />
@@ -141,11 +153,11 @@ export function Reports({ base, actions }: { base: Query; actions: Action[] }) {
         <label className="field"><span>Company or report title</span><input maxLength={150} value={company} onChange={event => setCompany(event.target.value)} /></label>
         <label className="check"><input type="checkbox" checked={model} onChange={event => setModel(event.target.checked)} />Include historical model evaluation in Excel</label>
         <label className="check"><input type="checkbox" checked={complete} onChange={event => setComplete(event.target.checked)} />Include complete inventory sheet in Excel</label>
-        <label className="check"><input type="checkbox" checked={tracker} onChange={event => setTracker(event.target.checked)} />Include tracked actions ({actions.length})</label>
+        <label className="check"><input type="checkbox" checked={tracker} onChange={event => setTracker(event.target.checked)} />Include matching tracked actions ({actions.length} in dataset)</label>
       </div>
-      <div className="button-row"><button disabled={Boolean(pending)} onClick={() => void exportReport("pdf")}><FileText size={16} />Executive PDF</button>
-        <button disabled={Boolean(pending)} onClick={() => void exportReport("xlsx")}><FileSpreadsheet size={16} />Executive workbook</button>
-        <button disabled={Boolean(pending)} onClick={() => void exportReport("csv")}><Download size={16} />Complete inventory CSV</button></div>
+      <div className="button-row"><button disabled={Boolean(pending) || resource.pending || Boolean(resource.error) || !resource.data?.summary} onClick={() => void exportReport("pdf")}><FileText size={16} />Executive PDF</button>
+        <button disabled={Boolean(pending) || resource.pending || Boolean(resource.error) || !resource.data?.summary} onClick={() => void exportReport("xlsx")}><FileSpreadsheet size={16} />Executive workbook</button>
+        <button disabled={Boolean(pending) || resource.pending || Boolean(resource.error) || !resource.data?.summary} onClick={() => void exportReport("csv")}><Download size={16} />Complete inventory CSV</button></div>
       {pending && <p role="status">Generating {pending.toUpperCase()}…</p>}{error && <p role="alert">{error}</p>}
     </section>
     <ResourceState {...resource} /><Metrics values={resource.data?.summary} />
@@ -165,11 +177,13 @@ export function Tracker({ storage, signedIn, draft }: { storage: ReturnType<type
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [overdueOnly, setOverdueOnly] = useState(false);
-  const today = new Date().toISOString().slice(0, 10);
+  const [saved, setSaved] = useState<{ id: string; title: string; status: string } | null>(null);
+  const now = new Date();
+  const today = [now.getFullYear(), String(now.getMonth()+1).padStart(2,"0"), String(now.getDate()).padStart(2,"0")].join("-");
   const overdue = (data: Row) => Boolean(data.due_date && String(data.due_date) < today && !["Completed", "Rejected"].includes(String(data.status)));
   const open = (row?: Row) => {
-    setEditing(null); setError("");
-    setForm({ title: row?.recommended_action ?? row?.suggested_action ?? "", product_id: row?.product_id ?? "",
+    setEditing(null); setError(""); setSaved(null);
+    setForm({ title: row?.suggested_action ?? row?.recommended_action ?? "", product_id: row?.product_id ?? "",
       store_id: row?.store_id ?? "", status: "Pending", priority: "Medium", assigned_to: "", due_date: "", note: "",
       actual_units_sold: 0, actual_revenue: 0, actual_capital_released: 0 });
   };
@@ -184,21 +198,30 @@ export function Tracker({ storage, signedIn, draft }: { storage: ReturnType<type
     event.preventDefault();
     if (!form || !String(form.title).trim()) return;
     setBusy(true); setError("");
-    try { await storage.write({ ...form, title: String(form.title).trim() }, editing ?? undefined); setForm(null); }
+    try {
+      const title = String(form.title).trim();
+      const id = await storage.write({ ...form, title }, editing ?? undefined);
+      setSaved({ id, title, status: String(form.status) });
+      setForm(null);
+    }
     catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
   return <>
-    <section className="panel section-head"><p>{signedIn ? "Your actions are saved to your account for the active dataset." : "Guest actions stay in this tab for this session."}</p>
+    <section className="panel section-head"><p>{signedIn ? "Your actions are saved to your account for the active dataset." : "Guest actions stay in this browser tab, including refreshes when session storage is available. Export your history before closing the tab."}</p>
       <button className="primary" onClick={() => open()}><Plus size={16} />Create action</button></section>
     <ResourceState pending={storage.pending} error={storage.error} retry={storage.reload} />
+    {saved && <p className="action-saved" role="status">
+      <Check size={17} aria-hidden="true" /> Saved “{saved.title}” in {saved.status}.
+    </p>}
     <Metrics values={totals} />
     <label className="check"><input type="checkbox" checked={overdueOnly} onChange={event => setOverdueOnly(event.target.checked)} />Show overdue actions</label>
     <div className="kanban">{statuses.map(status => {
       const actions = storage.actions.filter(action => action.data.status === status && (!overdueOnly || overdue(action.data)));
       return <section className="panel lane" key={status}><h2>{status} <small>{actions.length}</small></h2>
-        {actions.map(action => <button key={action.id} onClick={() => { setEditing(action); setForm({ ...action.data, note: "" }); setError(""); }}>
-          <strong>{show(action.data.title)}</strong><span>{show(action.data.priority)} · {show(action.data.assigned_to) || "Unassigned"}</span>
+        {actions.map(action => <button key={action.id} className={action.id === saved?.id ? "action-arrived" : undefined}
+          onClick={() => { setEditing(action); setForm({ ...action.data, note: "" }); setError(""); setSaved(null); }}>
+          <strong>{show(action.data.title)}</strong><span>{show(action.data.priority)} · {action.data.assigned_to ? show(action.data.assigned_to) : "Unassigned"}</span>
           {action.data.due_date && <span>{overdue(action.data) ? "Overdue · " : ""}{show(action.data.due_date)}</span>}
         </button>)}
       </section>;

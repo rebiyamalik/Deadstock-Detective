@@ -14,7 +14,7 @@ export type Row = Record<string, Cell>;
 export type Query = Record<string, string | number | boolean | string[] | Row[] | undefined>;
 export type Options = { stores: string[]; divisions: string[]; categories: string[]; risk: string[]; analysis_date: string };
 export type Payload = {
-  rows?: Row[]; total?: number; summary?: Row; chart?: Row[]; groups?: string[];
+  rows?: Row[]; total?: number; page?: number; summary?: Row; chart?: Row[]; groups?: string[];
   risk?: Row[]; division?: Row[]; stores?: Row[]; date?: string; item?: Row;
   importance?: Row[]; threshold?: number;
   model?: { best_model: string; test_metrics: Row & { confusion_matrix: number[][] }; decision_threshold: number };
@@ -25,9 +25,11 @@ export type Payload = {
 
 export const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, char => char.toUpperCase());
 export const amount = (value: number, decimals = 2) => Intl.NumberFormat("en", { maximumFractionDigits: decimals }).format(value);
-export const isMoney = (key: string) => /(?:^|_)(?:capital|cost|price|revenue|profit|contribution|margin_value|inventory_value|excess_value|sales_value|transfer_value|financial_exposure|loss|savings)(?:_|$)/i.test(key) && !/(percent|percentage|rate|ratio|score|below_cost|units|records|count|days|margin_percent)/i.test(key);
-export const money = (value: number, decimals = 2) => "PKR " + amount(value, decimals);
-export const show = (value: Cell | undefined, key = "") => value == null ? "—" : typeof value === "number" ? (isMoney(key) ? money(value) : amount(value)) : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
+export const isMoney = (key: string) => /(?:^|_)(?:capital|cost|price|revenue|profit|contribution|margin_value|inventory_value|dead_stock_value|excess_value|sales_value|transfer_value|financial_exposure|loss|savings)(?:_|$)/i.test(key) && !/(percent|percentage|rate|ratio|score|below_cost|units|records|count|days|margin_percent)/i.test(key);
+// Currency is a display label only; never perform or imply exchange-rate conversion.
+export type CurrencyLabel = "PKR" | "source";
+export const money = (value: number, decimals = 2, currency: CurrencyLabel = "source") => (currency === "PKR" ? "PKR " : "") + amount(value, decimals);
+export const show = (value: Cell | undefined, key = "", currency: CurrencyLabel = "source") => value == null ? "—" : typeof value === "number" ? (isMoney(key) ? money(value, 2, currency) : amount(value)) : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
 
 export async function request(path: string, body: object | FormData, signal?: AbortSignal) {
   const form = body instanceof FormData;
@@ -37,7 +39,8 @@ export async function request(path: string, body: object | FormData, signal?: Ab
   });
   if (!result.ok) {
     const details = await result.json().catch(() => ({}));
-    const message = typeof details.detail === "string" ? details.detail : result.status === 413
+    const message = typeof details.detail === "string" ? details.detail : Array.isArray(details.detail)
+      ? details.detail.map((item: {loc?: string[]; msg?: string}) => [item.loc?.slice(1).join("."), item.msg].filter(Boolean).join(": ")).join("; ") : result.status === 413
       ? "This request exceeds the server’s size limit." : "The inventory service returned HTTP " + result.status + ".";
     throw new Error(message);
   }

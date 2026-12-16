@@ -40,3 +40,18 @@ Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the
 - The combined upload limit is 4 MB. A decompressed workbook or processed dataset can be at most 24 MB. Processed datasets are limited to 50,000 product–store rows and must also fit the request size limit.
 - The executive workbook includes an optional complete inventory sheet. If the selected workbook crosses the response size limit, scope it to a division or store. The separate CSV export includes complete inventory columns.
 - Forecast backtesting and historical model evaluation reference the demo dataset. Uploaded data uses the original trained model, which was evaluated on the source data.
+
+
+## Workspace reliability checks
+
+The dashboard retains the existing PKR display preference but explicitly labels it as an assumption. Appearance offers a currency-neutral source-units label. Neither option converts the underlying values, and exported reports retain source units. The Executive Overview contains quick links to dead-stock investigations, the highest-exposure store, recovery actions and exports. Changing filters resets pagination and closes outdated details. Guest action history survives refreshes in the same tab when session storage is available; exported reports include only tracked actions that match a filtered inventory scope.
+
+Universal Upload includes a paired electronics practice dataset. Download both CSVs from its page, select both, enable open-ended inventory snapshots, review column mapping and validate. The files cover 120 calendar days, five products and two branches. They are synthetic examples, not live business records.
+
+Run the API regression suite locally after installing the frontend Python requirements and HTTPX:
+
+    cd frontend
+    python -m pip install -r requirements.txt httpx
+    python -m unittest discover -s tests -v
+
+Tests cover every analysis endpoint, sample-column mapping, upload validation and token round-trip, sorting scope, out-of-range pages, spreadsheet/PDF/CSV exports, literal identifiers and financial reconciliation. The test fixture uses deterministic mock model probabilities; deployment continues to use the committed trained model. Full live inference and OAuth require deployed assets and correctly configured services.

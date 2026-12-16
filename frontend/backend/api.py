@@ -102,7 +102,7 @@ class Query(BaseModel):
 
 @lru_cache(maxsize=1)
 def demo():
-    return pd.read_csv(DATA / "final_inventory.csv", low_memory=False)
+    return pd.read_csv(DATA / "final_inventory.csv", low_memory=False, dtype={"product_id": str, "store_id": str, "target_store": str}, keep_default_na=False, na_values=[""])
 
 
 @lru_cache(maxsize=8)
@@ -113,7 +113,7 @@ def metadata(filename):
 @lru_cache(maxsize=1)
 def backtest():
     frame = pd.read_csv(DATA / "forecast_backtest.csv")
-    return records(frame.groupby("snapshot_date", as_index=False).sum())
+    return records(frame.groupby("snapshot_date", as_index=False)[["actual_demand", "weighted_forecast", "average_forecast", "last_period_forecast"]].sum())
 
 
 def records(frame):
@@ -161,7 +161,7 @@ def dataset(token):
         if len(raw) > MAX_CSV:
             raise ValueError
         template = demo()
-        frame = pd.read_csv(BytesIO(raw), low_memory=False, dtype={"product_id": str, "store_id": str, "target_store": str})
+        frame = pd.read_csv(BytesIO(raw), low_memory=False, dtype={"product_id": str, "store_id": str, "target_store": str}, keep_default_na=False, na_values=[""])
         required = set(template) - {"ml_prediction_aggressive", "ml_prediction_balanced",
                                     "ml_prediction_conservative"}
         if not required.issubset(frame.columns) or frame.empty or len(frame) > 50_000:
@@ -211,7 +211,23 @@ def inventory_options(frame):
 def report(frame, q):
     if frame.empty:
         raise HTTPException(422, "No inventory matches these filters.")
-    actions = pd.DataFrame(q.tracked_actions) if q.tracked_actions else None
+    tracked = q.tracked_actions
+    if tracked and (q.stores or q.divisions or q.category or q.product or q.product_store):
+        pairs = set(zip(frame.product_id.astype(str), frame.store_id.astype(str)))
+        products = set(frame.product_id.astype(str))
+        stores = set(frame.store_id.astype(str))
+        def matches(action):
+            product = str(action.get("product_id") or "")
+            store = str(action.get("store_id") or "")
+            if product and store:
+                return (product, store) in pairs
+            if product:
+                return product in products
+            if store:
+                return store in stores and not (q.divisions or q.category or q.product)
+            return False
+        tracked = [action for action in tracked if matches(action)]
+    actions = pd.DataFrame(tracked) if tracked else None
     if q.download == "pdf":
         blob = generate_pdf_report(frame, company_name=q.company, tracked_actions=actions)
         extension, media = "pdf", "application/pdf"
@@ -291,10 +307,10 @@ def analysis(frame, q):
             payload.update(backtest=backtest(), accuracy=metadata("forecast_metrics.json"))
     elif q.module == "segments":
         rows = segment_inventory(frame)
-        payload = {"chart": records(calculate_segment_summary(rows)),
-                   "groups": available(rows, "inventory_segment")}
+        options = available(rows, "inventory_segment")
         if q.group:
             rows = rows[rows.inventory_segment == q.group]
+        payload = {"chart": records(calculate_segment_summary(rows)) if not rows.empty else [], "groups": options}
     elif q.module == "warnings":
         rows = generate_alerts(frame, q.alert_ai, q.decline, q.coverage, q.stockout_days, q.exposure)
         options = available(rows, "severity")
@@ -314,10 +330,10 @@ def analysis(frame, q):
                    "chart": records(rows.groupby(["store_id", "target_store"], as_index=False)
                                     .suggested_transfer_units.sum().nlargest(30, "suggested_transfer_units"))}
     elif q.module == "actions":
-        payload = {"chart": grouped(rows, "recommended_action", "capital_at_risk"),
-                   "groups": available(rows, "recommended_action")}
+        options = available(rows, "recommended_action")
         if q.group:
             rows = rows[rows.recommended_action == q.group]
+        payload = {"chart": grouped(rows, "recommended_action", "capital_at_risk"), "groups": options}
     elif q.module == "recovery":
         rows = rows.sort_values("priority_index", ascending=False)
         if not rows.empty:
@@ -388,14 +404,18 @@ def module(q: Query):
         return report(frame, q)
     if frame.empty:
         return csv_response(frame, q.module) if q.download == "csv" else response({"rows": [], "total": 0})
-    rows, payload = analysis(frame, q)
+    try:
+        rows, payload = analysis(frame, q)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     sort = q.sort or DEFAULT_SORT.get(q.module)
     if sort in rows:
         rows = rows.sort_values(sort, ascending=not q.descending, kind="stable")
     if q.download == "csv":
         return csv_response(rows, q.module)
-    start = q.page * q.size
-    payload.update(rows=records(rows.iloc[start:start + q.size]), total=len(rows))
+    page = min(q.page, max(0, (len(rows) - 1) // q.size))
+    start = page * q.size
+    payload.update(rows=records(rows.iloc[start:start + q.size]), total=len(rows), page=page)
     return response(payload)
 
 
@@ -405,13 +425,13 @@ def read_table(upload, sheet):
         raise ValueError("The file exceeds the upload limit.")
     filename = (upload.filename or "").lower()
     if filename.endswith(".csv"):
-        return pd.read_csv(BytesIO(raw), low_memory=False), []
+        return pd.read_csv(BytesIO(raw), low_memory=False, dtype=str, keep_default_na=False, na_values=[""]), []
     if filename.endswith(".xlsx"):
         with ZipFile(BytesIO(raw)) as archive:
             if sum(member.file_size for member in archive.infolist()) > MAX_CSV:
                 raise ValueError("The workbook exceeds the expanded size limit.")
         with pd.ExcelFile(BytesIO(raw), engine="openpyxl") as workbook:
-            return workbook.parse(sheet if sheet else 0), workbook.sheet_names
+            return workbook.parse(sheet if sheet else 0, dtype=object, keep_default_na=False, na_values=[""]), workbook.sheet_names
     raise ValueError("Select a CSV or XLSX file.")
 
 
@@ -432,8 +452,14 @@ def inspect_upload(file: UploadFile, kind: Literal["sales", "inventory"] = Form(
 def upload(sales: UploadFile, inventory: UploadFile, options: str = Form(max_length=16000)):
     try:
         config = json.loads(options)
+        if not isinstance(config, dict) or not all(isinstance(config.get(key), dict) for key in ("sales_mapping", "inventory_mapping")):
+            raise ValueError("Upload configuration must include both column mappings.")
+        if any(not isinstance(value, (str, type(None))) for key in ("sales_mapping", "inventory_mapping") for value in config[key].values()):
+            raise ValueError("Column mapping values must be source column names.")
         sales_frame, _ = read_table(sales, config.get("sales_sheet"))
         inventory_frame, _ = read_table(inventory, config.get("inventory_sheet"))
+        if sales.file.tell() + inventory.file.tell() > MAX_WIRE:
+            raise ValueError("The combined upload exceeds the size limit.")
         prepared = prepare_universal_datasets(
             sales_frame, inventory_frame, config["sales_mapping"], config["inventory_mapping"],
             **{key: bool(config.get(key)) for key in ("dayfirst", "positive_sales_only", "allow_open_ended",

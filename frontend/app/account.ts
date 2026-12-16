@@ -34,6 +34,26 @@ export type Action = { id: string; revision: number; data: Row; history: Event[]
 export function useActions(dataset: string, user: User | null, ready: boolean) {
   const [cache, setCache] = useState<{ scope: string; actions: Action[] }>({ scope: "", actions: [] });
   const [guest, setGuest] = useState<Record<string, Action[]>>({});
+  const [guestReady, setGuestReady] = useState(false);
+  useEffect(() => {
+    // Keep guest action history during this browser tab's session, not in a cloud account.
+    try {
+      const value = JSON.parse(sessionStorage.getItem("deadstock-guest-actions-v1") ?? "{}");
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const valid = Object.fromEntries(Object.entries(value).filter(([key, actions]) =>
+          key.startsWith("guest/") && Array.isArray(actions) && actions.every(action =>
+            action && typeof action.id === "string" && typeof action.revision === "number" &&
+            action.data && statuses.includes(String(action.data.status)) && Array.isArray(action.history)
+          )));
+        setGuest(valid as Record<string, Action[]>);
+      }
+    } catch { /* private browsing or unavailable storage: keep in memory */ }
+    setGuestReady(true);
+  }, []);
+  useEffect(() => {
+    if (!guestReady) return;
+    try { sessionStorage.setItem("deadstock-guest-actions-v1", JSON.stringify(guest)); } catch {}
+  }, [guest, guestReady]);
   const [scopePending, setScopePending] = useState("");
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -73,10 +93,11 @@ export function useActions(dataset: string, user: User | null, ready: boolean) {
       ] };
       setGuest(current => ({ ...current, [scope]: [...(current[scope] ?? []).filter(item => item.id !== id), updated] }));
     }
+    return id;
   }
   return {
     actions: user ? (cache.scope === scope ? cache.actions : []) : (guest[scope] ?? []),
-    pending: scopePending === scope || Boolean(user && cache.scope !== scope && !error), error,
+    pending: !ready || (!user && !guestReady) || scopePending === scope || Boolean(user && cache.scope !== scope && !error), error,
     reload: () => setRetry(value => value + 1), write,
   };
 }

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, ExternalLink } from "lucide-react";
 import { amount, money, download, label, show, useModule, type Page, type Payload, type Query, type Row } from "./inventory";
-import { Bar, Chart, Metrics, TransferRoutes, riskColor } from "./visuals";
+import { Appearance, Bar, Chart, InventoryRiskGauge, Metrics, TransferRoutes, riskColor, useRevealOnScreen } from "./visuals";
 
 const identifiers = ["product_id", "product_name", "store_id"];
 const standard: Partial<Record<Page, string[]>> = {
@@ -18,6 +18,7 @@ const standard: Partial<Record<Page, string[]>> = {
   data: [...identifiers, "division", "stock_on_hand", "capital_tied_up", "risk_category"],
 };
 const methodology: Partial<Record<Page, string>> = {
+  warnings: "One product–store record can trigger multiple alerts. Exposure totals count each affected record once; alert-type chart categories may overlap.",
   risk: "Risk scores combine sales inactivity, inventory coverage, demand decline and inventory age. Flagged inventory cost is exposure, while realized loss depends on the outcome.",
   ai: "The pretrained Random Forest estimates 30-day recorded sales inactivity. Historical model scores are based on the original dataset.",
   forecast: "Projected demand uses recent sales history. Stockout and replenishment figures depend on the selected horizon and safety target.",
@@ -26,7 +27,7 @@ const methodology: Partial<Record<Page, string>> = {
   recovery: "Sell-through is a scenario assumption. Capital released is the cost basis of sold units.",
   scenarios: "Contribution includes the specified incremental unit expense. The reference assumes 0% discount and 30% sell-through.",
   markdown: "Campaign estimates use the selected elasticity, uplift and margin limits. Review assumptions before setting prices.",
-  data: "The dataset combines product–store inventory and historical sales. Monetary amounts are displayed in PKR, assuming source values are rupees. Blank values indicate unavailable measurements.",
+  data: "The dataset combines product–store inventory and historical sales. Monetary amounts retain their original values. The optional PKR label assumes the source values are rupees; no conversion is applied. Blank values indicate unavailable measurements.",
 };
 
 function Field({ name, children }: { name: string; children: React.ReactNode }) {
@@ -58,9 +59,12 @@ export function Table({ rows, columns, onSelect, sort, descending, onSort }: {
   rows: Row[]; columns?: string[]; onSelect?: (row: Row) => void; sort?: string;
   descending?: boolean; onSort?: (column: string) => void;
 }) {
+  const reveal = useRevealOnScreen<HTMLDivElement>();
+  const { currency } = useContext(Appearance);
   if (!rows.length) return <p className="empty">No matching records.</p>;
   const fields = columns ?? Object.keys(rows[0]);
-  return <div className="table-scroll" tabIndex={0} aria-label="Inventory table">
+  return <div ref={reveal.element} className="table-scroll" data-rows-reveal={reveal.entered || undefined}
+    tabIndex={0} aria-label="Inventory table">
     <table><thead><tr>{fields.map(column => <th key={column}
       aria-sort={sort === column ? (descending ? "descending" : "ascending") : undefined}>
       {onSort ? <button type="button" onClick={() => onSort(column)}>
@@ -68,8 +72,8 @@ export function Table({ rows, columns, onSelect, sort, descending, onSort }: {
       </button> : label(column)}</th>)}
       {onSelect && <th scope="col">Details</th>}</tr></thead>
       <tbody>{rows.map((row, index) => <tr key={index}>{fields.map(column => <td key={column}>
-        <span title={show(row[column], column)} className={row[column] && riskColor[String(row[column])] ? "risk-label" : undefined}
-          style={riskColor[String(row[column])] ? { "--risk": riskColor[String(row[column])] } as React.CSSProperties : undefined}>{show(row[column], column)}</span>
+        <span title={show(row[column], column, currency)} className={row[column] && riskColor[String(row[column])] ? "risk-label" : undefined}
+          style={riskColor[String(row[column])] ? { "--risk": riskColor[String(row[column])] } as React.CSSProperties : undefined}>{show(row[column], column, currency)}</span>
       </td>)}{onSelect && <td><button aria-label={"Inspect " + show(row.product_id) + " at " + show(row.store_id)} onClick={() => onSelect(row)}>
         <ExternalLink size={15} /></button></td>}</tr>)}</tbody></table>
   </div>;
@@ -126,7 +130,8 @@ function Controls({ page, values, update, data, risk }: {
   </>;
 }
 
-function Visuals({ page, data }: { page: Page; data: Payload }) {
+function Visuals({ page, data, navigate }: { page: Page; data: Payload; navigate: (page: Page, target?: Row) => void }) {
+  const {currency} = useContext(Appearance);
   const rows = data.chart ?? [];
   if (page === "overview") return <>
     <div className="charts">
@@ -146,9 +151,18 @@ function Visuals({ page, data }: { page: Page; data: Payload }) {
           .map(row => ({ name: String(row.division), value: Number(row.inventory_value) })) }],
       }} />
     </div>
-    <section className="panel"><h2>Executive briefing</h2>
-      <p>{show(data.summary?.risk_percentage)}% of inventory cost is flagged for review.
-        {data.stores?.[0] && <> {show(data.stores[0].store_id)} has the largest flagged cost in this selection.</>}</p></section>
+    <section className="panel briefing"><h2>Executive briefing</h2>
+      <p>{show(data.summary?.risk_percentage)}% of inventory cost is flagged for review, not realized loss.
+        {data.stores?.[0] && <> {show(data.stores[0].store_id)} has the largest flagged cost in this selection.</>}</p>
+      <div className="exposure-meter" role="meter" aria-label="Inventory cost flagged for review" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(data.summary?.risk_percentage ?? 0)}>
+        <span style={{width: Math.max(0, Math.min(100, Number(data.summary?.risk_percentage ?? 0))) + "%"}} />
+      </div>
+      <div className="decision-links">
+        <button onClick={() => navigate("risk", {risk_category: "Potential Dead Stock"})}><strong>Investigate dead stock</strong><span>{show(data.summary?.dead_stock_records)} flagged records</span></button>
+        {data.stores?.[0] && <button onClick={() => navigate("risk", {store_id: String(data.stores![0].store_id)})}><strong>Review highest-exposure store</strong><span>{show(data.stores[0].store_id)}</span></button>}
+        <button onClick={() => navigate("actions")}><strong>Plan recovery actions</strong><span>Review ranked recommendations</span></button>
+        <button onClick={() => navigate("reports")}><strong>Export executive report</strong><span>PDF, Excel and CSV</span></button>
+      </div></section>
   </>;
   if (page === "ai" && data.model) {
     const matrix = data.model.test_metrics.confusion_matrix;
@@ -173,11 +187,7 @@ function Visuals({ page, data }: { page: Page; data: Payload }) {
   }
   if (page === "risk" && data.summary) return <div className="charts">
     <Bar title="Flagged inventory cost by risk classification" rows={rows} name="risk_category" fields={["sum"]} />
-    <Chart title="Average inventory risk score" option={{
-      series: [{ type: "gauge", min: 0, max: 100, progress: { show: true, width: 12 },
-        axisLine: { lineStyle: { width: 12 } }, detail: { formatter: "{value} / 100", fontSize: 22 },
-        data: [{ value: Math.round(Number(data.summary.average_risk_score ?? 0)) }] }],
-    }} />
+    <InventoryRiskGauge value={data.summary.average_risk_score == null ? NaN : Number(data.summary.average_risk_score)} />
   </div>;
   if (page === "forecast") return <>
     <Bar title="Projected excess cost by forecast status" rows={rows} name="forecast_status" fields={["sum"]} />
@@ -193,7 +203,7 @@ function Visuals({ page, data }: { page: Page; data: Payload }) {
       tooltip: {}, grid: { left: 45, right: 25, top: 16, bottom: 65 },
       xAxis: { type: "category", data: ["X", "Y", "Z"] }, yAxis: { type: "category", data: ["C", "B", "A"] },
       visualMap: { min: 0, max: Math.max(...rows.map(row => Number(row.inventory_value)), 1), left: "center", bottom: 0, orient: "horizontal", calculable: true },
-      series: [{ type: "heatmap", label: { show: true, formatter: item => money(Number((item.value as number[])[2]), 0) },
+      series: [{ type: "heatmap", label: { show: true, formatter: item => money(Number((item.value as number[])[2]), 0, currency) },
         data: rows.map(row => ["XYZ".indexOf(String(row.inventory_segment)[1]), "CBA".indexOf(String(row.inventory_segment)[0]), Number(row.inventory_value)]) }],
     }} />
     <section className="panel"><h2>Segment exposure</h2><Table rows={rows} /></section>
@@ -207,7 +217,7 @@ function Visuals({ page, data }: { page: Page; data: Payload }) {
       <Bar title="Strategy comparison" rows={data.rows ?? []} name="strategy" fields={["revenue", "contribution", "cost_released"]} horizontal={false} />
       <div className="charts">
         <Chart title="Contribution sensitivity" option={{
-          tooltip: { formatter: item => { const [x, y, value] = ((Array.isArray(item) ? item[0] : item).value as number[]); return "Discount " + x * 10 + "% · Sell-through " + y * 10 + "% · " + money(value); } },
+          tooltip: { formatter: item => { const [x, y, value] = ((Array.isArray(item) ? item[0] : item).value as number[]); return "Discount " + x * 10 + "% · Sell-through " + y * 10 + "% · " + money(value, 2, currency); } },
           xAxis: { type: "category", data: data.levels, name: "Discount %" }, yAxis: { type: "category", data: data.levels, name: "Sell-through %" },
           grid: { top: 38, right: 100, bottom: 65 },
           visualMap: { min: -max, max, orient: "horizontal", left: "center", bottom: 0, inRange: { color: ["#c75474", "#e4e8f1", "#139c87"] } },
@@ -215,7 +225,7 @@ function Visuals({ page, data }: { page: Page; data: Payload }) {
         }} />
         <Chart title="Inventory capital bridge" option={{
           tooltip: { trigger: "axis" }, grid: { containLabel: true },
-          xAxis: { type: "category", data: ["Starting cost", "Cost released", "Remaining"] }, yAxis: { type: "value", axisLabel: { formatter: (value: number) => money(value, 0) } },
+          xAxis: { type: "category", data: ["Starting cost", "Cost released", "Remaining"] }, yAxis: { type: "value", axisLabel: { formatter: (value: number) => money(value, 0, currency) } },
           series: [
             { type: "bar", stack: "bridge", itemStyle: { color: "transparent" }, silent: true, data: [0, total - release, 0] },
             { type: "bar", stack: "bridge", name: "Inventory cost", data: [total, 0, total - release] },
@@ -235,11 +245,12 @@ function Visuals({ page, data }: { page: Page; data: Payload }) {
   return null;
 }
 
-export function Modules({ page, base, risks, target, onTrack }: {
-  page: Page; base: Query; risks: string[]; target?: Row | null; onTrack: (row: Row) => void;
+export function Modules({ page, base, risks, target, onTrack, navigate }: {
+  page: Page; base: Query; risks: string[]; target?: Row | null; onTrack: (row: Row) => void; navigate: (page: Page, target?: Row) => void;
 }) {
+  const { currency } = useContext(Appearance);
   const [settings, configure] = useState<Query>(target ? {
-    ...(target.product_id ? { product: String(target.product_id), product_store: String(target.store_id ?? "") } : { search: String(target.risk_category ?? target.store_id ?? "") }),
+    ...(target.product_id ? { product: String(target.product_id), product_store: String(target.store_id ?? "") } : { ...(target.risk_category ? { group: String(target.risk_category) } : { product_store: String(target.store_id ?? "") }) }),
   } : {});
   const [detail, setDetail] = useState<Row | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -248,14 +259,19 @@ export function Modules({ page, base, risks, target, onTrack }: {
   const query = { ...base, ...settings, module: page, size: Number(settings.size ?? 25) };
   const { data, pending, error, retry } = useModule(query);
   const recoveryOptions = useModule<Payload>(page === "recovery" ? { ...base, module: "risk", search: settings.search, size: 75 } : null);
-  const update = (changes: Query) => configure(current => ({ ...current, page: 0, ...changes }));
+  // Changing the workspace scope invalidates the current page and open product details.
+  useEffect(() => { configure(current => ({ ...current, page: 0 })); setDetail(null); }, [base]);
+  const update = (changes: Query) => { setDetail(null); configure(current => ({ ...current, page: 0, ...changes })); };
   const runExport = async () => {
     setExporting(true); setExportError("");
     try { await download(query, "csv"); } catch (error) { setExportError((error as Error).message); }
     finally { setExporting(false); }
   };
-  const p = Number(settings.page ?? 0);
+  const p = Number(data?.page ?? settings.page ?? 0);
   const number = Number(data?.total ?? 0);
+  useEffect(() => {
+    if (data?.page !== undefined && Number(settings.page ?? 0) !== data.page) configure(current => ({ ...current, page: data.page }));
+  }, [data?.page, settings.page]);
   return <>
     {page !== "overview" && <section className="panel toolbar">
       {!["scenarios"].includes(page) && <Field name={page === "recovery" ? "Find inventory to simulate" : "Find a product, store or risk"}>
@@ -266,15 +282,20 @@ export function Modules({ page, base, risks, target, onTrack }: {
         value={settings.product ? String(settings.product) + "|" + String(settings.product_store) : ""}
         onChange={event => { const [product = "", store = ""] = event.target.value.split("|"); update({ product, product_store: store }); }}>
         <option value="">Highest-priority match</option>
+        {settings.product && !(recoveryOptions.data?.rows ?? []).some(row => String(row.product_id) === settings.product && String(row.store_id) === settings.product_store) &&
+          <option value={String(settings.product) + "|" + String(settings.product_store)}>{String(settings.product)} · {String(settings.product_store)}</option>}
         {(recoveryOptions.data?.rows ?? []).map(row => <option value={row.product_id + "|" + row.store_id} key={row.product_id + "|" + row.store_id}>{row.product_id} · {row.store_id} · {row.product_name}</option>)}
       </select></Field>}
       <Controls page={page} values={settings} update={update} data={data} risk={risks} />
-      {Boolean(settings.product) && <button onClick={() => update({ product: "", product_store: "" })}>Clear selected product</button>}
+      {Boolean(settings.product || settings.product_store) && <button onClick={() => update({ product: "", product_store: "" })}>Clear selected inventory</button>}
+      {Object.entries(settings).some(([key,value]) => key !== "page" && key !== "size" && value !== "" && value !== undefined) &&
+        <button type="button" onClick={() => { configure({}); setDetail(null); }}>Reset module controls</button>}
     </section>}
     {methodology[page] && <p className="methodology">{methodology[page]}</p>}
     <ResourceState pending={pending} error={error} retry={retry} />
     {data && <>
-      <Metrics values={data.summary} keys={page === "overview"
+      <Metrics values={data.summary}
+        keys={page === "overview"
         ? ["total_inventory_value", "capital_at_risk", "risk_percentage", "total_products", "total_stores", "total_units", "average_risk_score", "dead_stock_records"]
         : page === "recovery" ? ["revenue", "gross_profit", "capital_released", "remaining_capital", "units_sold", "remaining_units", "discounted_price", "break_even_discount"] : undefined} />
       {data.item && <section className="panel"><h2>{show(data.item.product_name)}</h2>
@@ -282,7 +303,7 @@ export function Modules({ page, base, risks, target, onTrack }: {
         {Boolean(data.summary?.below_cost) && <p role="status">The simulated price is below unit cost.</p>}
       </section>}
       {number === 0 && <section className="panel"><p>No records match the current settings.</p></section>}
-      {(number > 0 || data.model) && <Visuals page={page} data={data} />}
+      {(number > 0 || data.model) && <Visuals page={page} data={data} navigate={navigate} />}
       {data.scenarios?.length ? <section className="panel"><h2>Discount alternatives for selected inventory</h2>
         <Table rows={data.scenarios} columns={["discount_percent", "units_sold", "revenue", "gross_profit", "capital_released", "feasible"]} /></section> : null}
       {page !== "overview" && number > 0 && <section className="panel">
@@ -308,8 +329,9 @@ export function Modules({ page, base, risks, target, onTrack }: {
     </>}
     {detail && <section className="panel detail">
       <div className="section-head"><h2>{detail.product_name ?? detail.product_id}</h2><button onClick={() => setDetail(null)}>Close details</button></div>
-      <dl className="facts">{Object.entries(detail).map(([key, value]) => <div key={key}><dt>{label(key)}</dt><dd>{show(value, key)}</dd></div>)}</dl>
+      <dl className="facts">{Object.entries(detail).map(([key, value]) => <div key={key}><dt>{label(key)}</dt><dd>{show(value, key, currency)}</dd></div>)}</dl>
       <div className="button-row">{detail.product_id && <button className="primary" onClick={() => onTrack(detail)}>Track this action</button>}
+        {page !== "markdown" && detail.product_id && <button onClick={() => navigate("recovery", detail)}>Simulate recovery</button>}
         {page === "markdown" && <button onClick={() => { update({ product: String(detail.product_id), product_store: String(detail.store_id) }); setDetail(null); }}>Compare discount alternatives</button>}
       </div>
     </section>}

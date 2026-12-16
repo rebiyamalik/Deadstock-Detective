@@ -1,23 +1,44 @@
 "use client";
 
-import { useContext, createContext, memo, useEffect, useRef } from "react";
+import { useContext, createContext, memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { animate, motion, useMotionValue } from "motion/react";
 import type { EChartsOption } from "echarts";
 import { init, use, type ECharts } from "echarts/core";
-import { BarChart, GaugeChart, HeatmapChart, PieChart, SankeyChart, TreemapChart } from "echarts/charts";
+import { BarChart, HeatmapChart, PieChart, SankeyChart, TreemapChart } from "echarts/charts";
 import { AriaComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { CanvasRenderer, SVGRenderer } from "echarts/renderers";
-import { amount, money, isMoney, label, type Row } from "./inventory";
+import { amount, money, isMoney, label, type Row, type CurrencyLabel } from "./inventory";
 
-use([BarChart, GaugeChart, HeatmapChart, PieChart, SankeyChart, TreemapChart,
+use([BarChart, HeatmapChart, PieChart, SankeyChart, TreemapChart,
   AriaComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer, SVGRenderer]);
 
-export const Appearance = createContext({ accent: "#6355cf", dark: false, width: 24, reduced: false });
+export const Appearance = createContext({ accent: "#6355cf", dark: false, width: 24, reduced: false, currency: "PKR" as CurrencyLabel });
 const palette = ["#c75474", "#d98e39", "#139c87", "#7894ac", "#e4b453", "#7867e5"];
 export const riskColor: Record<string, string> = {
   "Potential Dead Stock": palette[0], "At Risk": palette[1],
   "Healthy": palette[2], "Needs Review": palette[3], "Slow Moving": palette[4],
 };
+
+export function useRevealOnScreen<T extends HTMLElement>() {
+  const element = useRef<T>(null);
+  const [entered, setEntered] = useState(false);
+  const { reduced } = useContext(Appearance);
+  useEffect(() => {
+    if (reduced || entered || !element.current) return;
+    if (!("IntersectionObserver" in window)) {
+      setEntered(true);
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      setEntered(true);
+      observer.disconnect();
+    }, { threshold: 0, rootMargin: "0px 0px -48px 0px" });
+    observer.observe(element.current);
+    return () => observer.disconnect();
+  }, [entered, reduced]);
+  return { element, entered: entered && !reduced };
+}
 
 export function Chart({ title, option, renderer = "canvas", height, labels }: {
   title: string; option: EChartsOption; renderer?: "canvas" | "svg"; height?: number;
@@ -25,6 +46,7 @@ export function Chart({ title, option, renderer = "canvas", height, labels }: {
 }) {
   const element = useRef<HTMLDivElement>(null);
   const instance = useRef<ECharts>(null);
+  const reveal = useRevealOnScreen<HTMLElement>();
   const { dark, accent, reduced } = useContext(Appearance);
   useEffect(() => {
     if (!element.current) return;
@@ -44,9 +66,32 @@ export function Chart({ title, option, renderer = "canvas", height, labels }: {
       ...option,
     }, { notMerge: true });
   }, [option, renderer, dark, accent, reduced]);
-  return <section className="panel chart-card"><h2>{title}</h2>
+  return <section ref={reveal.element} className="panel chart-card"
+    data-chart-reveal={reveal.entered ? (labels ? "flow" : "plot") : undefined}><h2>{title}</h2>
     {labels && <div className="chart-columns" aria-hidden="true"><span>{labels[0]}</span><span>{labels[1]}</span></div>}
-    <div className="chart" style={height === undefined ? undefined : { height }} ref={element} role="img" aria-label={title} />
+    <div className="chart-stage">
+      <div className="chart" style={height === undefined ? undefined : { height }} ref={element} role="img" aria-label={title} />
+    </div>
+  </section>;
+}
+
+export function InventoryRiskGauge({ value }: { value: number }) {
+  const score = Math.max(0, Math.min(100, Math.round(value)));
+  const valid = Number.isFinite(score);
+  const reveal = useRevealOnScreen<HTMLElement>();
+
+  return <section className="panel chart-card risk-gauge-card" ref={reveal.element}
+    data-gauge-reveal={reveal.entered || undefined}>
+    <h2 id="average-risk-title">Average inventory risk score</h2>
+    <div className="risk-gauge" role={valid ? "meter" : undefined} aria-labelledby="average-risk-title"
+      aria-valuemin={valid ? 0 : undefined} aria-valuemax={valid ? 100 : undefined}
+      aria-valuenow={valid ? score : undefined} style={{ "--risk-angle": `${valid ? score * 1.8 : 0}deg` } as CSSProperties}>
+      <div className="risk-gauge-arc" aria-hidden="true">
+        {valid && <><i className="risk-gauge-fill" /><i className="risk-gauge-needle" /></>}
+      </div>
+      <div className="risk-gauge-ticks" aria-hidden="true"><span>0</span><span>100</span></div>
+      <p className="risk-gauge-value" aria-hidden={valid || undefined}>{valid ? <><strong>{score}</strong><span> / 100</span></> : "No score available"}</p>
+    </div>
   </section>;
 }
 
@@ -89,13 +134,13 @@ export const TransferRoutes = memo(function TransferRoutes({ rows }: { rows: Row
 export function Bar({ title, rows, name, fields, horizontal = true }: {
   title: string; rows: Row[]; name: string; fields: string[]; horizontal?: boolean;
 }) {
-  const { width, dark } = useContext(Appearance);
+  const { width, dark, currency } = useContext(Appearance);
   const category = { type: "category" as const, data: rows.map(row => String(row[name] ?? "Unknown")),
     axisLabel: { width: 118, overflow: "truncate" as const }, inverse: horizontal };
   const monetary = fields.every(field => isMoney(field) || field === "sum");
-  const values = { type: "value" as const, ...(monetary ? { axisLabel: { formatter: (value: number) => money(value, 0) } } : {}), splitLine: { lineStyle: { color: dark ? "#344457" : "#e7edf5" } } };
+  const values = { type: "value" as const, ...(monetary ? { axisLabel: { formatter: (value: number) => money(value, 0, currency) } } : {}), splitLine: { lineStyle: { color: dark ? "#344457" : "#e7edf5" } } };
   return <Chart title={title} option={{
-    tooltip: { trigger: "axis", renderMode: "richText", ...(monetary ? { valueFormatter: value => money(Number(value)) } : {}) },
+    tooltip: { trigger: "axis", renderMode: "richText", ...(monetary ? { valueFormatter: value => money(Number(value), 2, currency) } : {}) },
     legend: fields.length > 1 ? { top: 0 } : undefined,
     grid: { containLabel: true, left: 8, right: 24, bottom: 8, top: 40 },
     xAxis: horizontal ? values : category, yAxis: horizontal ? category : values,
@@ -109,19 +154,19 @@ export function Bar({ title, rows, name, fields, horizontal = true }: {
 }
 
 function Counter({ value, suffix, monetary }: { value: number; suffix: string; monetary: boolean }) {
-  const { reduced } = useContext(Appearance);
+  const { reduced, currency } = useContext(Appearance);
   const text = useRef<HTMLSpanElement>(null);
   const animation = useMotionValue(0);
   useEffect(() => {
     if (!text.current) return;
     const node = text.current;
-    if (reduced) { animation.set(value); node.textContent = (monetary ? money(value) : amount(value)) + suffix; return; }
+    if (reduced) { animation.set(value); node.textContent = (monetary ? money(value, 2, currency) : amount(value)) + suffix; return; }
     const controls = animate(animation, value, {
-      duration: .55, onUpdate: number => { node.textContent = (monetary ? money(number) : amount(number)) + suffix; },
+      duration: .55, onUpdate: number => { node.textContent = (monetary ? money(number, 2, currency) : amount(number)) + suffix; },
     });
     return () => controls.stop();
-  }, [value, suffix, reduced, animation, monetary]);
-  return <span ref={text}>{monetary ? money(value) : amount(value)}{suffix}</span>;
+  }, [value, suffix, reduced, animation, monetary, currency]);
+  return <span ref={text}>{monetary ? money(value, 2, currency) : amount(value)}{suffix}</span>;
 }
 
 export function Metrics({ values, keys }: { values?: Row; keys?: string[] }) {
